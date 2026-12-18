@@ -89,6 +89,17 @@ final class MeterOverview
             'day' => max(0, min($cycle->days(), (int) $from->diffInDays($this->today ?? CarbonImmutable::today()) + 1)),
         ];
         $result['limit'] = $this->limit($service, $cycle, $projected, self::tariffOn($config['versions'], $cycle->to->toDateString()));
+        if ($result['limit']) {
+            // what is still left before the limit, to spread over the days the invoice still has
+            $left = round($result['limit']['limit'] - $consumption, 3);
+            $daysLeft = max(0, $cycle->days() - $period->days());
+            $result['limit']['left'] = $left > 0 ? $left : null; // null: the limit was already reached
+            $result['limit']['days_left'] = $daysLeft;
+            $result['limit']['left_per_day'] = $left > 0 && $daysLeft > 0 ? round($left / $daysLeft, 3) : null;
+            $result['limit']['until'] = $cycle->to;
+            // the invoice if the consumption ends exactly at the limit
+            $result['limit']['bill_at_limit'] = $this->bill($service, $cycle, $result['limit']['limit'], $config, $factor)->total();
+        }
 
         return $result;
     }

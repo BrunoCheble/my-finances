@@ -11,7 +11,7 @@ it('asks for the last invoice before showing anything', function () {
     $this->actingAs($user)->get(route('meters.index'))
         ->assertOk()
         ->assertSee(__('Import the last invoice of :name to start.', ['name' => mb_strtolower(__('Water'))]))
-        ->assertDontSee(__('Spent so far'));
+        ->assertDontSee(__('So far'));
 });
 
 it('shows the three meters, estimated from the last invoice while there is no reading', function () {
@@ -25,7 +25,7 @@ it('shows the three meters, estimated from the last invoice while there is no re
         ->assertSee(__('Electricity'))
         ->assertSee(__('Gas'))
         ->assertSee(__('Water'))
-        ->assertSee(__('Spent so far'))
+        ->assertSee(__('So far'))
         ->assertSee(__('estimate from the last invoice'));
 });
 
@@ -104,7 +104,7 @@ it('saves an electricity reading as the sum of its registers and shows the cost 
     $this->actingAs($user)->get(route('meters.index'))
         ->assertOk()
         ->assertSee('103 kWh')
-        ->assertSee(__('Spent so far'));
+        ->assertSee(__('So far'));
 });
 
 it('uses an invoice reading as the new start point', function () {
