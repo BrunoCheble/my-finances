@@ -10,7 +10,8 @@
             'water' => ['icon' => 'droplet', 'name' => __('Water'), 'tone' => 'bg-sky-50 text-sky-600'],
         ];
         $num = fn ($v) => rtrim(rtrim(number_format($v, 3, ',', '.'), '0'), ',');
-        $registerNames = ['cheias' => __('Peak (cheias)'), 'ponta' => __('Top (ponta)'), 'vazio' => __('Off-peak (vazio)')];
+        // the display labels the registers with OBIS codes (E-REDES: 1.8.1 vazio, 1.8.2 ponta, 1.8.3 cheias)
+        $registerNames = ['vazio' => '1.8.1 · ' . __('Off-peak (vazio)'), 'ponta' => '1.8.2 · ' . __('Top (ponta)'), 'cheias' => '1.8.3 · ' . __('Peak (cheias)')];
         $tab = in_array(request('tab'), array_keys($info), true) ? request('tab') : null;
     @endphp
 
@@ -107,20 +108,64 @@
                     </div>
                 @endif
 
-                {{-- the two numbers that matter --}}
+                {{-- so far, forecast and limit side by side: days, consumption, money and the daily average --}}
                 @if ($m['so_far'])
-                    <div class="mt-4 grid grid-cols-2 gap-3">
-                        <div class="rounded-lg bg-slate-50 p-3">
-                            <p class="text-xs text-slate-500">{{ __('Spent so far') }}</p>
-                            <p class="text-2xl font-semibold text-slate-900">{{ format_currency($m['so_far']->total()) }}</p>
-                        </div>
-                        <div class="rounded-lg bg-brand-50 p-3">
-                            <p class="text-xs text-brand-700">{{ __('Next bill (forecast)') }}</p>
-                            <p class="text-2xl font-semibold text-brand-700">{{ format_currency($m['projection']['bill']->total()) }}</p>
-                        </div>
+                    @php
+                        $p = $m['projection'];
+                        $l = $m['limit'];
+                        $tone = $l ? ['ok' => 'text-emerald-700 bg-emerald-50', 'near' => 'text-amber-700 bg-amber-50', 'over' => 'text-rose-700 bg-rose-50'][$l['status']] : '';
+                        $cols = [
+                            ['title' => __('So far'), 'days' => $m['days'], 'qty' => $m['consumption'], 'money' => $m['so_far']->total(), 'approx' => $m['estimated'], 'class' => ''],
+                            ['title' => __('Forecast'), 'days' => $p['period']->days(), 'qty' => $p['consumption'], 'money' => $p['bill']->total(), 'approx' => true, 'class' => 'bg-brand-50 text-brand-700'],
+                        ];
+                        if ($l) {
+                            $cols[] = ['title' => $l['label'] === 'reduced VAT' ? __('VAT 6% limit') : __('3rd tier limit'), 'days' => $p['period']->days(), 'qty' => $l['limit'], 'money' => $l['bill_at_limit'], 'approx' => true, 'class' => $tone];
+                        }
+                        $money = fn ($v, $approx) => ($approx ? '~' : '') . format_currency($v);
+                        $qty = fn ($v, $approx) => ($approx ? '~' : '') . $num(round($v, 1)) . ' ' . $m['unit'];
+                    @endphp
+                    <div class="mt-4 overflow-x-auto">
+                        <table class="w-full text-right text-sm">
+                            <thead>
+                                <tr class="text-xs">
+                                    <th class="w-1/4"></th>
+                                    @foreach ($cols as $c)
+                                        <th scope="col" class="rounded-t-lg px-2 py-1.5 font-medium {{ $c['class'] ?: 'text-slate-500' }}">{{ $c['title'] }}</th>
+                                    @endforeach
+                                </tr>
+                            </thead>
+                            <tbody class="divide-y divide-slate-100">
+                                <tr>
+                                    <th scope="row" class="py-1.5 text-left text-xs font-normal text-slate-500">{{ __('Amount') }}</th>
+                                    @foreach ($cols as $c)
+                                        <td class="px-2 py-1.5 text-base font-semibold {{ $c['class'] ?: 'text-slate-900' }}">{{ $money($c['money'], false) }}</td>
+                                    @endforeach
+                                </tr>
+                                <tr>
+                                    <th scope="row" class="py-1.5 text-left text-xs font-normal text-slate-500">{{ __('Consumption') }}</th>
+                                    @foreach ($cols as $c)
+                                        <td class="px-2 py-1.5 text-slate-700">{{ $qty($c['qty'], $c['approx']) }}</td>
+                                    @endforeach
+                                </tr>
+                                <tr>
+                                    <th scope="row" class="py-1.5 text-left text-xs font-normal text-slate-500">{{ __('Days') }}</th>
+                                    @foreach ($cols as $c)
+                                        <td class="px-2 py-1.5 text-slate-700">{{ $c['days'] }}</td>
+                                    @endforeach
+                                </tr>
+                                <tr>
+                                    <th scope="row" class="py-1.5 text-left text-xs font-normal text-slate-500">{{ __('Per day') }}</th>
+                                    @foreach ($cols as $c)
+                                        <td class="px-2 py-1.5 text-slate-700">
+                                            {{ format_currency($c['money'] / max(1, $c['days'])) }}
+                                            <span class="block text-xs text-slate-500">{{ $num(round($c['qty'] / max(1, $c['days']), 1)) }} {{ $m['unit'] }}</span>
+                                        </td>
+                                    @endforeach
+                                </tr>
+                            </tbody>
+                        </table>
                     </div>
                     <p class="mt-2 text-xs text-slate-500">
-                        {{ $m['estimated'] ? '~' : '' }}{{ $num($m['consumption']) }} {{ $m['unit'] }}
                         {{ __('since :date', ['date' => date_format_custom($m['start']['date'])]) }}
                         @if ($m['estimated'])
                             · <span class="text-amber-700">{{ __('estimate from the last invoice') }}</span>
@@ -128,36 +173,28 @@
                             · {{ __('reading of :date', ['date' => $m['latest']['at']->format('d/m H:i')]) }}
                         @endif
                     </p>
-                @endif
 
-                {{-- red zone: the price threshold the forecast is heading to --}}
-                @if ($m['limit'])
-                    @php
-                        $l = $m['limit'];
-                        $tone = ['ok' => ['bar' => 'bg-emerald-500', 'text' => 'text-emerald-700'], 'near' => ['bar' => 'bg-amber-500', 'text' => 'text-amber-700'], 'over' => ['bar' => 'bg-rose-500', 'text' => 'text-rose-700']][$l['status']];
-                        $title = $l['label'] === 'reduced VAT'
-                            ? __('VAT at 6% up to :limit :unit', ['limit' => $num(round($l['limit'], 1)), 'unit' => $m['unit']])
-                            : __('3rd tier from :limit :unit', ['limit' => $num(round($l['limit'], 1)), 'unit' => $m['unit']]);
-                    @endphp
-                    <div class="mt-3">
-                        <div class="flex items-baseline justify-between text-xs">
-                            <span class="text-slate-500">{{ $title }}</span>
-                            <span class="font-medium {{ $tone['text'] }}">{{ __('forecast: ~:used of :limit :unit', ['used' => $num(round($l['used'], 1)), 'limit' => $num(round($l['limit'], 1)), 'unit' => $m['unit']]) }}</span>
+                    {{-- red zone: one line saying where the forecast stands against the limit --}}
+                    @if ($l)
+                        <div class="mt-3 rounded-lg px-3 py-2 text-xs {{ $tone }}">
+                            @if ($l['status'] === 'over')
+                                <p class="font-medium"><i class="fa-solid fa-triangle-exclamation" aria-hidden="true"></i>
+                                    {{ $l['label'] === 'reduced VAT'
+                                        ? __('Red zone: ~:over :unit will pay 23% VAT (+:extra).', ['over' => $num(round($l['over'], 1)), 'unit' => $m['unit'], 'extra' => format_currency($l['extra'])])
+                                        : __('Red zone: ~:over :unit in the 3rd tier, about twice the price (+:extra).', ['over' => $num(round($l['over'], 1)), 'unit' => $m['unit'], 'extra' => format_currency($l['extra'])]) }}
+                                </p>
+                            @elseif ($l['status'] === 'near')
+                                <p class="font-medium">{{ __('Close to the limit at this pace.') }}</p>
+                            @endif
+                            @if ($l['left'] && $l['days_left'] > 0)
+                                <p><i class="fa-solid fa-hand" aria-hidden="true"></i>
+                                    {{ __('Avoid using more than :left :unit until :date (~:per_day :unit/day).', ['left' => $num(round($l['left'], 1)), 'unit' => $m['unit'], 'date' => $l['until']->format('d/m'), 'per_day' => $num(round($l['left_per_day'], 1))]) }}
+                                </p>
+                            @elseif (! $l['left'] && ! $m['estimated'])
+                                <p class="font-medium">{{ __('The limit was already reached in this invoice.') }}</p>
+                            @endif
                         </div>
-                        <div class="mt-1 h-1.5 overflow-hidden rounded-full bg-slate-100">
-                            <div class="h-full rounded-full {{ $tone['bar'] }}" style="width: {{ min(100, round($l['used'] / max($l['limit'], 0.001) * 100)) }}%"></div>
-                        </div>
-                        @if ($l['status'] === 'over')
-                            <p class="mt-1 text-xs font-medium text-rose-700">
-                                <i class="fa-solid fa-triangle-exclamation" aria-hidden="true"></i>
-                                {{ $l['label'] === 'reduced VAT'
-                                    ? __('Red zone: ~:over :unit will pay 23% VAT (+:extra).', ['over' => $num(round($l['over'], 1)), 'unit' => $m['unit'], 'extra' => format_currency($l['extra'])])
-                                    : __('Red zone: ~:over :unit in the 3rd tier, about twice the price (+:extra).', ['over' => $num(round($l['over'], 1)), 'unit' => $m['unit'], 'extra' => format_currency($l['extra'])]) }}
-                            </p>
-                        @elseif ($l['status'] === 'near')
-                            <p class="mt-1 text-xs text-amber-700">{{ __('Close to the limit at this pace.') }}</p>
-                        @endif
-                    </div>
+                    @endif
                 @endif
 
                 {{-- actions --}}
@@ -194,7 +231,7 @@
                                 placeholder="{{ $m['start'] ? __('last: :value', ['value' => $num($m['latest']['value'] ?? $m['start']['value'])]) : '' }}" />
                         </div>
                         @if ($s === 'electricity')
-                            {{-- some displays cycle through cheias, ponta and vazio instead of a total --}}
+                            {{-- some displays cycle through 1.8.1, 1.8.2 and 1.8.3 instead of a total (1.8.0) --}}
                             @foreach ($registerNames as $key => $label)
                                 <div x-show="byRegister" x-cloak>
                                     <x-input-label for="reg-{{ $key }}" :value="$label" />
@@ -208,7 +245,7 @@
                     <p class="text-xs text-slate-500">{{ __('Type the number the meter shows: the consumption since the last invoice is calculated for you.') }}</p>
                     @if ($s === 'electricity')
                         <button type="button" class="text-xs font-medium text-slate-500 underline hover:text-slate-800" x-on:click="byRegister = !byRegister"
-                            x-text="byRegister ? @js(__('The meter shows a total')) : @js(__('The meter shows cheias, ponta and vazio'))"></button>
+                            x-text="byRegister ? @js(__('The meter shows a total (1.8.0)')) : @js(__('The meter shows 1.8.1, 1.8.2 and 1.8.3'))"></button>
                     @endif
                     <x-primary-button class="w-full justify-center">{{ __('Save') }}</x-primary-button>
                 </form>
