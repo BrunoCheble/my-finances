@@ -6,6 +6,7 @@
         ['route' => 'financial-balances.index', 'active' => 'financial-balances.*', 'icon' => 'chart-line', 'label' => __('Financial Balances')],
         ['route' => 'loans.index', 'active' => 'loans.*', 'icon' => 'hand-holding-dollar', 'label' => __('Loans')],
         ['route' => 'payment-reminders.index', 'active' => 'payment-reminders.*', 'icon' => 'bell', 'label' => __('Payment reminders')],
+        ['route' => 'meters.index', 'active' => 'meters.*', 'icon' => 'gauge', 'label' => __('Meters')],
         ['route' => 'financial-categories.index', 'active' => 'financial-categories.*', 'icon' => 'tags', 'label' => __('Financial Categories')],
         ['route' => 'wallets.index', 'active' => 'wallets.*', 'icon' => 'wallet', 'label' => __('Wallets')],
     ];
