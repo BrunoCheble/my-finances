@@ -866,6 +866,7 @@
     "Type the number the meter shows: the consumption since the last invoice is calculated for you.": "Escreva o número que aparece no contador: o consumo desde a última fatura é calculado por si.",
     "Avoid using more than :left :unit until :date (~:per_day :unit/day).": "Evite gastar mais de :left :unit até :date (~:per_day :unit/dia).",
     "So far": "Até agora",
+    "The last invoice estimated :value :unit, the meter shows less: :ahead :unit already paid, discounted from the next ones.": "A última fatura estimou :value :unit e o contador marca menos: :ahead :unit já foram pagos e são descontados nas próximas.",
     "VAT 6% limit": "Limite IVA 6%",
     "3rd tier limit": "Limite 3º escalão",
     "Consumption": "Consumo",
