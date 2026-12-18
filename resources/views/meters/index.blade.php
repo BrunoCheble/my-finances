@@ -114,7 +114,13 @@
                         $p = $m['projection'];
                         $l = $m['limit'];
                         $tone = $l ? ['ok' => 'text-emerald-700 bg-emerald-50', 'near' => 'text-amber-700 bg-amber-50', 'over' => 'text-rose-700 bg-rose-50'][$l['status']] : '';
-                        $cols = [
+                        $inv = $m['invoice'];
+                        $cols = [];
+                        if ($inv) {
+                            // the last invoice, to see whether this one is out of the ordinary
+                            $cols[] = ['title' => __('Previous'), 'days' => (int) $inv->period_start->diffInDays($inv->period_end) + 1, 'qty' => $inv->consumption(), 'money' => (float) $inv->total, 'approx' => (bool) $inv->estimated, 'class' => 'text-slate-500'];
+                        }
+                        $cols = [...$cols,
                             ['title' => __('So far'), 'days' => $m['days'], 'qty' => $m['consumption'], 'money' => $m['so_far']->total(), 'approx' => $m['estimated'], 'class' => ''],
                             ['title' => __('Forecast'), 'days' => $p['period']->days(), 'qty' => $p['consumption'], 'money' => $p['bill']->total(), 'approx' => true, 'class' => 'bg-brand-50 text-brand-700'],
                         ];
