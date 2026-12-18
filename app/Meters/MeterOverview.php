@@ -1,0 +1,172 @@
+<?php
+
+namespace App\Meters;
+
+use App\Models\MeterInvoice;
+use App\Models\MeterReading;
+use Carbon\CarbonImmutable;
+
+/**
+ * What a meter costs so far, priced with the invoice rules.
+ *
+ * Start point: the most recent of (imported invoice, reading marked as "invoice"); nothing before an import.
+ * With a reading after it, the consumption is real; without one, it is estimated from the consumption
+ * per day of the last invoice, up to today. The next bill is projected at the same consumption per day.
+ */
+final class MeterOverview
+{
+    public function __construct(private readonly ?CarbonImmutable $today = null)
+    {
+    }
+
+    public function forService(int $userId, string $service): array
+    {
+        $config = config("meters.{$service}");
+        $today = $this->today ?? CarbonImmutable::today();
+        $readings = MeterReading::where('user_id', $userId)->where('service', $service)
+            ->orderBy('read_at')->orderBy('id')->get();
+        $invoice = MeterInvoice::where('user_id', $userId)->where('service', $service)
+            ->orderByDesc('read_on')->orderByDesc('id')->first();
+
+        // each user starts from their own imported invoice (or a reading marked as an invoice reading)
+        $start = $this->startPoint($readings, $invoice);
+        $latest = $start ? $readings->filter(fn (MeterReading $r) => $r->read_at->toDateString() > $start['date'])->last() : null;
+        $perDay = $invoice ? $invoice->perDay() : 0.0;
+        $factor = $invoice?->conversion_factor ?: $config['conversion_factor'] ?? null;
+
+        $result = [
+            'service' => $service,
+            'supplier' => $config['supplier'],
+            'unit' => $config['unit'],
+            'start' => $start,
+            'invoice' => $invoice,
+            'per_day' => $perDay,
+            'latest' => $latest ? ['date' => $latest->read_at->toDateString(), 'at' => $latest->read_at, 'value' => $latest->value, 'registers' => $latest->registers] : null,
+            'reading_window' => $this->readingWindow($config['reading_window']),
+            'readings' => $readings->sortByDesc(fn ($r) => $r->read_at->format('Y-m-d H:i:s') . sprintf('%010d', $r->id))->take(8)->values(),
+            'estimated' => false,
+            'consumption' => null,
+            'days' => null,
+            'so_far' => null,
+            'projection' => null,
+            'limit' => null,
+        ];
+
+        if (! $start) {
+            return $result;
+        }
+        $from = CarbonImmutable::parse($start['date'])->addDay();
+        if ($latest) {
+            $to = $latest->read_at->toImmutable()->startOfDay();
+            $consumption = max(0, round($latest->value - $start['value'], 3));
+        } elseif ($perDay > 0 && $today->gte($from)) {
+            // no reading yet: the same consumption per day as the last invoice, up to today
+            $to = $today;
+            $consumption = round($perDay * ((int) $from->diffInDays($today) + 1), 3);
+            $result['estimated'] = true;
+        } else {
+            return $result;
+        }
+
+        $period = new Period($from->toDateString(), $to->toDateString());
+        $result['consumption'] = $consumption;
+        $result['days'] = $period->days();
+        $result['so_far'] = $this->bill($service, $period, $consumption, $config, $factor);
+
+        // the invoice being filled in: it closes on the same day of the month as the last one
+        $cycleEnd = CarbonImmutable::parse($start['date'])->addMonthsNoOverflow($config['cycle_months']);
+        $cycle = new Period($from->toDateString(), $cycleEnd->toDateString());
+        $rate = $latest ? $consumption / $period->days() : $perDay;
+        $projected = round($rate * $cycle->days(), 3);
+        // paid by direct debit some days after the period ends, like the last invoice
+        $debitAfter = $invoice?->due_on ? (int) $invoice->period_end->diffInDays($invoice->due_on) : $config['debit_after_days'];
+        $result['projection'] = [
+            'consumption' => $projected,
+            'period' => $cycle,
+            'bill' => $this->bill($service, $cycle, $projected, $config, $factor),
+            'due' => $cycle->to->addDays($debitAfter),
+            // how far into that invoice we are today
+            'day' => max(0, min($cycle->days(), (int) $from->diffInDays($this->today ?? CarbonImmutable::today()) + 1)),
+        ];
+        $result['limit'] = $this->limit($service, $cycle, $projected, self::tariffOn($config['versions'], $cycle->to->toDateString()));
+
+        return $result;
+    }
+
+    /**
+     * The price threshold the forecast is heading to ("red zone"), or null when the service has none:
+     * electricity: reduced VAT (6%) up to 200 kWh per 30 days, 23% above it;
+     * water: the 3rd tier (above 15 m³ per 30 days) costs about twice the 2nd.
+     *
+     * @return array{label: string, limit: float, used: float, over: float, extra: float, status: string}|null
+     */
+    private function limit(string $service, Period $cycle, float $projected, array $tariff): ?array
+    {
+        $days = $cycle->days();
+        if ($service === 'electricity') {
+            $limit = $tariff['reduced_vat_kwh_per_30_days'] * $days / 30;
+            $over = max(0, $projected - $limit);
+            $price = $tariff['energy_kwh']['commercial'] + $tariff['energy_kwh']['access'];
+            $extra = $over * $price * (0.23 - 0.06);
+            $label = 'reduced VAT';
+        } elseif ($service === 'water' && count($tariff['tiers']) >= 2) {
+            $limit = round($tariff['tiers'][1] * $days / 30, 3); // end of the 2nd tier
+            $over = max(0, $projected - $limit);
+            $step = ($tariff['water_m3'][2] - $tariff['water_m3'][1]) + ($tariff['sanitation_m3'][2] - $tariff['sanitation_m3'][1]);
+            $extra = $over * $step * 1.06;
+            $label = '3rd tier';
+        } else {
+            return null;
+        }
+
+        $status = $over > 0 ? 'over' : ($projected >= $limit * 0.85 ? 'near' : 'ok');
+
+        return ['label' => $label, 'limit' => round($limit, 3), 'used' => $projected, 'over' => round($over, 3), 'extra' => Bill::cents($extra), 'status' => $status];
+    }
+
+    private function bill(string $service, Period $period, float $consumption, array $config, ?float $factor): Bill
+    {
+        $tariff = self::tariffOn($config['versions'], $period->to->toDateString());
+
+        return match ($service) {
+            'electricity' => (new ElectricityCalculator())->bill($period, $consumption, $tariff),
+            'gas' => (new GasCalculator())->bill($period, GasCalculator::kwhFromCubicMeters($consumption, $factor), $tariff),
+            'water' => (new WaterCalculator())->bill($period, $consumption, $tariff),
+        };
+    }
+
+    /** Latest price version that already applies on the given day. */
+    public static function tariffOn(array $versions, string $date): array
+    {
+        $valid = array_filter($versions, fn ($v) => $v['from'] <= $date);
+
+        return $valid ? end($valid) : $versions[0];
+    }
+
+    private function startPoint($readings, ?MeterInvoice $invoice): ?array
+    {
+        $candidates = [];
+        if ($invoice) {
+            $candidates[] = ['date' => $invoice->read_on->toDateString(), 'value' => $invoice->end_value, 'estimated' => $invoice->estimated, 'source' => 'import'];
+        }
+        $marked = $readings->where('invoice', true)->last();
+        if ($marked) {
+            $candidates[] = ['date' => $marked->read_at->toDateString(), 'value' => $marked->value, 'estimated' => false, 'source' => 'reading'];
+        }
+        // the most recent wins; on the same day, a reading of the user beats an invoice
+        usort($candidates, fn ($a, $b) => [$a['date'], $a['source'] === 'reading'] <=> [$b['date'], $b['source'] === 'reading']);
+
+        return $candidates ? end($candidates) : null;
+    }
+
+    /** Days to send the reading to the supplier, and whether it is now. */
+    private function readingWindow(array $days): array
+    {
+        $today = $this->today ?? CarbonImmutable::today();
+        [$first, $last] = $days;
+        $open = $today->day >= $first && $today->day <= $last;
+        $next = $today->day > $last ? $today->addMonthNoOverflow()->day($first) : $today->day($first);
+
+        return ['first' => $first, 'last' => $last, 'open' => $open, 'next' => $open ? $today : $next];
+    }
+}

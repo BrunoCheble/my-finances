@@ -64,6 +64,11 @@ Route::middleware('auth')->group(function () {
     Route::resource('financial-movements', FinancialMovementController::class);
 
     Route::get('/loans', [LoanController::class, 'index'])->name('loans.index');
+    Route::get('/meters', [\App\Http\Controllers\MeterController::class, 'index'])->name('meters.index');
+    Route::post('/meters', [\App\Http\Controllers\MeterController::class, 'store'])->name('meters.store');
+    Route::post('/meters/import', [\App\Http\Controllers\MeterController::class, 'import'])->name('meters.import');
+    Route::delete('/meters/reset/{service}', [\App\Http\Controllers\MeterController::class, 'reset'])->name('meters.reset');
+    Route::delete('/meters/{meterReading}', [\App\Http\Controllers\MeterController::class, 'destroy'])->name('meters.destroy');
     Route::get('/payment-reminders', [PaymentReminderController::class, 'index'])->name('payment-reminders.index');
     Route::post('/payment-reminders', [PaymentReminderController::class, 'store'])->name('payment-reminders.store');
     Route::put('/payment-reminders/{paymentReminder}', [PaymentReminderController::class, 'update'])->name('payment-reminders.update');
