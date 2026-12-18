@@ -50,6 +50,7 @@ final class MeterOverview
             'so_far' => null,
             'projection' => null,
             'limit' => null,
+            'billed_ahead' => null,
         ];
 
         if (! $start) {
@@ -78,6 +79,18 @@ final class MeterOverview
         $cycle = new Period($from->toDateString(), $cycleEnd->toDateString());
         $rate = $latest ? $consumption / $period->days() : $perDay;
         $projected = round($rate * $cycle->days(), 3);
+        if ($latest && ($start['estimated'] ?? false) && $invoice) {
+            // the last invoice ended on the supplier's estimate: the pace comes from the invoice's first reading
+            // up to the real reading, and the meter may still be below what was already billed (paid in advance)
+            $sinceStart = (int) $invoice->read_from->diffInDays($to);
+            $used = $latest->value - (float) $invoice->start_value;
+            if ($sinceStart > 0 && $used >= 0) {
+                $rate = $used / $sinceStart;
+                $daysLeft = max(0, $cycle->days() - $period->days());
+                $projected = max(0, round($latest->value + $rate * $daysLeft - $start['value'], 3));
+            }
+            $result['billed_ahead'] = $latest->value < $start['value'] ? round($start['value'] - $latest->value, 3) : null;
+        }
         // paid by direct debit some days after the period ends, like the last invoice
         $debitAfter = $invoice?->due_on ? (int) $invoice->period_end->diffInDays($invoice->due_on) : $config['debit_after_days'];
         $result['projection'] = [

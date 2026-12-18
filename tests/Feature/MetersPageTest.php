@@ -166,3 +166,20 @@ it('warns about the red zone: electricity above the reduced VAT limit, water in 
     // gas has no short-term threshold
     expect((new App\Meters\MeterOverview($today))->forService($user->id, 'gas')['limit'])->toBeNull();
 });
+
+it('keeps the pace when the meter is below the estimate the supplier billed', function () {
+    $user = User::factory()->create();
+    App\Models\MeterInvoice::create([
+        'user_id' => $user->id, 'service' => 'gas', 'supplier' => 'cur', 'document' => 'TEST-GAS',
+        'period_start' => '2026-11-05', 'period_end' => '2026-12-04', 'read_from' => '2026-11-04', 'read_on' => '2026-12-04',
+        'start_value' => 2590, 'end_value' => 2638, 'conversion_factor' => 11.386345, 'total' => 62.02, 'estimated' => true,
+    ]);
+    App\Models\MeterReading::create(['user_id' => $user->id, 'service' => 'gas', 'read_at' => '2026-12-18 12:52', 'value' => 2635]);
+
+    $g = (new App\Meters\MeterOverview(Carbon\CarbonImmutable::parse('2026-12-18')))->forService($user->id, 'gas');
+
+    // 45 m³ in 44 days since the invoice's first reading; the 3 m³ billed ahead come off the next invoice
+    expect($g['consumption'])->toEqual(0)
+        ->and($g['billed_ahead'])->toEqual(3)
+        ->and($g['projection']['consumption'])->toEqualWithDelta(14.386, 0.01);
+});

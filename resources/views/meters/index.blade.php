@@ -179,6 +179,13 @@
                             · {{ __('reading of :date', ['date' => $m['latest']['at']->format('d/m H:i')]) }}
                         @endif
                     </p>
+                    @if ($m['billed_ahead'])
+                        {{-- the supplier estimated more than the meter shows: that part was already paid --}}
+                        <p class="mt-1 text-xs text-amber-700">
+                            <i class="fa-solid fa-circle-info" aria-hidden="true"></i>
+                            {{ __('The last invoice estimated :value :unit, the meter shows less: :ahead :unit already paid, discounted from the next ones.', ['value' => $num($m['start']['value']), 'unit' => $m['unit'], 'ahead' => $num($m['billed_ahead'])]) }}
+                        </p>
+                    @endif
 
                     {{-- red zone: one line saying where the forecast stands against the limit --}}
                     @if ($l)
