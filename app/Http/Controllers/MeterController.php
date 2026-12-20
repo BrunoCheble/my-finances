@@ -9,6 +9,7 @@ use App\Meters\MeterOverview;
 use App\Meters\OfferComparison;
 use App\Models\MeterInvoice;
 use App\Statements\PdfTextExtractor;
+use App\Models\FinancialCategory;
 use App\Models\MeterReading;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
@@ -37,7 +38,9 @@ class MeterController extends Controller
             ]);
         }
 
-        return view('meters.index', ['meters' => $meters, 'comparison' => $comparison]);
+        $categories = FinancialCategory::where('type', '!=', 'income')->orderBy('name')->get(['id', 'name', 'meter_services']);
+
+        return view('meters.index', ['meters' => $meters, 'comparison' => $comparison, 'categories' => $categories]);
     }
 
     public function store(Request $request)
@@ -124,6 +127,24 @@ class MeterController extends Controller
         }
 
         return $back;
+    }
+
+    /** The expense category where this meter's bill is debited: its forecast becomes the bill due in each month. */
+    public function category(Request $request, string $service)
+    {
+        abort_unless(in_array($service, MeterReading::SERVICES, true), 404);
+        $data = $request->validate(['category_id' => ['nullable', 'integer']]);
+
+        // one category per meter (the user scope keeps it to the user's own categories)
+        foreach (FinancialCategory::whereNotNull('meter_services')->get() as $category) {
+            $category->update(['meter_services' => array_values(array_diff($category->meter_services ?? [], [$service])) ?: null]);
+        }
+        if ($data['category_id'] ?? null) {
+            $category = FinancialCategory::findOrFail($data['category_id']);
+            $category->update(['meter_services' => array_values(array_unique([...($category->meter_services ?? []), $service]))]);
+        }
+
+        return redirect()->route('meters.index', ['tab' => $service])->with('success', __('Debit category saved.'));
     }
 
     /** Clears the readings typed for one meter; the imported invoice stays, so its estimate comes back. */
