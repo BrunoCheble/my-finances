@@ -19,7 +19,12 @@ class FinancialCategory extends Model
         'name',
         'expected_total',
         'active',
-        'type'
+        'type',
+        'meter_services',
+    ];
+
+    protected $casts = [
+        'meter_services' => 'array',
     ];
 
     /**

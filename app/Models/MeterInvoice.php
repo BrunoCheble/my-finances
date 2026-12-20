@@ -9,7 +9,7 @@ class MeterInvoice extends Model
     protected $fillable = [
         'user_id', 'service', 'document', 'period_start', 'period_end', 'read_from', 'read_on',
         'start_value', 'end_value', 'registers', 'conversion_factor', 'total', 'due_on', 'estimated',
-        'supplier', 'calculated_total', 'check_status', 'check_notes',
+        'supplier', 'calculated_total', 'check_status', 'check_notes', 'reading_reminded_on',
     ];
 
     protected $casts = [
@@ -23,6 +23,7 @@ class MeterInvoice extends Model
         'conversion_factor' => 'float',
         'total' => 'float',
         'due_on' => 'date',
+        'reading_reminded_on' => 'date',
         'estimated' => 'boolean',
         'calculated_total' => 'float',
         'check_notes' => 'array',

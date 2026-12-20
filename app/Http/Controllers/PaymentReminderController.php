@@ -100,6 +100,6 @@ class PaymentReminderController extends Controller
      */
     public function run(): JsonResponse
     {
-        return response()->json(['sent' => PaymentReminderNotifier::run()]);
+        return response()->json(['sent' => PaymentReminderNotifier::run() + \App\Services\Push\MeterReadingNotifier::run()]);
     }
 }

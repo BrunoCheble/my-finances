@@ -108,6 +108,12 @@
                             <td class="td whitespace-nowrap text-right tabular-nums text-slate-500">{{ $counts[$row->id] ?? '' }}</td>
                             <td class="td whitespace-nowrap text-right">
                                 <div class="flex items-center justify-end gap-1">
+                                    @if ($row->meter)
+                                        {{-- comes from the meters page: the bill debited this month --}}
+                                        <a href="{{ route('meters.index') }}" class="inline-flex w-28 items-center justify-end gap-1.5 py-1 tabular-nums text-slate-700 hover:text-brand-700" title="{{ __('From the meters page') }}">
+                                            <i class="fa-solid fa-gauge text-xs text-slate-400" aria-hidden="true"></i>{{ number_format($row->forecast, 2, ',', '.') }}
+                                        </a>
+                                    @else
                                     @if ($row->average)
                                         <button type="button" class="btn-icon h-7 w-7 text-xs" title="{{ __('Use average') }}"
                                             @click="useAverage({{ $row->id }}, {{ $row->average }})">
@@ -119,6 +125,7 @@
                                         id="forecast-{{ $row->id }}" data-forecast data-category="{{ $row->id }}" data-type="{{ $type }}"
                                         aria-label="{{ __('Forecast') }} {{ $row->name }}" value="{{ $row->forecast !== null ? number_format($row->forecast, 2, '.', '') : '' }}"
                                         @input="dirty = true" class="input w-28 py-1 text-right tabular-nums">
+                                    @endif
                                 </div>
                             </td>
                         </tr>
@@ -182,6 +189,12 @@
                     </div>
                     <div class="mt-2 flex items-center justify-between gap-2 text-xs text-slate-500">
                         <span>{{ __('Average') }} {{ $row->average ? format_currency($row->average) : '—' }}</span>
+                        @if ($row->meter)
+                            <a href="{{ route('meters.index') }}" class="flex items-center gap-1.5 hover:text-brand-700" title="{{ __('From the meters page') }}">
+                                {{ __('Forecast') }} <i class="fa-solid fa-gauge text-slate-400" aria-hidden="true"></i>
+                                <span class="tabular-nums text-slate-700">{{ number_format($row->forecast, 2, ',', '.') }}</span>
+                            </a>
+                        @else
                         <label class="flex items-center gap-1.5">
                             {{ __('Forecast') }}
                             <input type="number" step="0.01" inputmode="decimal" placeholder="—"
@@ -189,6 +202,7 @@
                                 value="{{ $row->forecast !== null ? number_format($row->forecast, 2, '.', '') : '' }}"
                                 @input="dirty = true; syncForecast({{ $row->id }}, $event.target.value)" class="input w-24 py-1 text-right text-xs tabular-nums">
                         </label>
+                        @endif
                     </div>
                 </div>
             @endforeach

@@ -42,8 +42,19 @@ class CategoryMonthlyService
             ->groupBy('category_id')
             ->map(fn ($items) => $items->groupBy(fn ($item) => substr($item->date, 0, 7))->map->sum('amount'));
 
+        // categories debited by a meter: the bill due in the selected month replaces the typed forecast
+        $meters = new \App\Meters\MeterOverview();
+        $meterDebit = function (FinancialCategory $category) use ($meters, $month) {
+            $debits = collect($category->meter_services ?? [])
+                ->map(fn ($service) => auth()->check() ? $meters->debitIn(auth()->id(), $service, $month) : null)
+                ->reject(fn ($v) => $v === null);
+
+            return $debits->isEmpty() ? null : round($debits->sum(), 2);
+        };
+
         $groups = ['expense' => [], 'income' => []];
         foreach (FinancialCategory::orderBy('name')->get() as $category) {
+            $meterForecast = $category->type === 'income' ? null : $meterDebit($category);
             $type = $category->type === 'income' ? 'income' : 'expense';
             $sign = $type === 'expense' ? -1 : 1;
             $values = [];
@@ -59,7 +70,9 @@ class CategoryMonthlyService
                 'values' => $values,
                 'average' => $complete ? round(array_sum($complete) / count($complete), 2) : null,
                 // usually positive; negative = the opposite of the category (e.g. a loss on an income)
-                'forecast' => $category->forecast(),
+                'forecast' => $meterForecast ?? $category->forecast(),
+                // the forecast comes from the meters page, not typed
+                'meter' => $meterForecast !== null,
                 'empty' => !array_filter($values) && (float) $category->expected_total == 0,
             ];
         }
