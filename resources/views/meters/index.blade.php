@@ -105,6 +105,18 @@
                             · {{ $left > 0 ? trans_choice(':count day left|:count days left', $left, ['count' => $left]) : __('closes today') }}
                             · {{ __('debit around :date', ['date' => date_format_custom($p['due']->toDateString())]) }}
                         </p>
+                        {{-- the category of the debit: the month-end forecast of the dashboard takes this bill --}}
+                        <form method="POST" action="{{ route('meters.category', $s) }}" class="mt-2 flex items-center gap-2 text-xs text-slate-500">
+                            @csrf
+                            @method('PATCH')
+                            <label for="category-{{ $s }}">{{ __('Debited in') }}</label>
+                            <select id="category-{{ $s }}" name="category_id" class="input w-auto py-1 text-xs" onchange="this.form.submit()">
+                                <option value="">{{ __('no category') }}</option>
+                                @foreach ($categories as $category)
+                                    <option value="{{ $category->id }}" @selected(in_array($s, $category->meter_services ?? [], true))>{{ $category->name }}</option>
+                                @endforeach
+                            </select>
+                        </form>
                     </div>
                 @endif
 
@@ -179,6 +191,12 @@
                             · {{ __('reading of :date', ['date' => $m['latest']['at']->format('d/m H:i')]) }}
                         @endif
                     </p>
+                    @if ($m['pace'] && $m['pace']['above'])
+                        <p class="mt-2 rounded-lg bg-amber-50 px-3 py-2 text-xs font-medium text-amber-800">
+                            <i class="fa-solid fa-arrow-trend-up" aria-hidden="true"></i>
+                            {{ __('Above the usual (+:percent%): :pace :unit/day, the last invoice was :usual.', ['percent' => round($m['pace']['ratio'] * 100), 'pace' => $num(round($m['pace']['per_day'], 1)), 'usual' => $num(round($m['pace']['usual'], 1)), 'unit' => $m['unit']]) }}
+                        </p>
+                    @endif
                     @if ($m['billed_ahead'])
                         {{-- the supplier estimated more than the meter shows: that part was already paid --}}
                         <p class="mt-1 text-xs text-amber-700">

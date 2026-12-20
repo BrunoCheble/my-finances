@@ -67,6 +67,7 @@ Route::middleware('auth')->group(function () {
     Route::get('/meters', [\App\Http\Controllers\MeterController::class, 'index'])->name('meters.index');
     Route::post('/meters', [\App\Http\Controllers\MeterController::class, 'store'])->name('meters.store');
     Route::post('/meters/import', [\App\Http\Controllers\MeterController::class, 'import'])->name('meters.import');
+    Route::patch('/meters/category/{service}', [\App\Http\Controllers\MeterController::class, 'category'])->name('meters.category');
     Route::delete('/meters/reset/{service}', [\App\Http\Controllers\MeterController::class, 'reset'])->name('meters.reset');
     Route::delete('/meters/{meterReading}', [\App\Http\Controllers\MeterController::class, 'destroy'])->name('meters.destroy');
     Route::get('/payment-reminders', [PaymentReminderController::class, 'index'])->name('payment-reminders.index');

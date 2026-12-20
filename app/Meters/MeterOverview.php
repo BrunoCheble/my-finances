@@ -15,8 +15,32 @@ use Carbon\CarbonImmutable;
  */
 final class MeterOverview
 {
+    /** "Above the usual": the pace per day at least this much above the last invoice's. */
+    public const ABOVE_USUAL = 0.2;
+
     public function __construct(private readonly ?CarbonImmutable $today = null)
     {
+    }
+
+    /**
+     * What this meter debits in a month (Y-m): the imported invoice when its debit falls in it, else the
+     * forecast of the invoice being filled in when its debit falls in it, else 0 (nothing debited that month).
+     * Null without an imported invoice: nothing to go by.
+     */
+    public function debitIn(int $userId, string $service, string $month): ?float
+    {
+        $m = $this->forService($userId, $service);
+        if (! $m['invoice']) {
+            return null;
+        }
+        if ($m['invoice']->due_on?->format('Y-m') === $month) {
+            return (float) $m['invoice']->total;
+        }
+        if ($m['projection'] && $m['projection']['due']->format('Y-m') === $month) {
+            return $m['projection']['bill']->total();
+        }
+
+        return 0.0;
     }
 
     public function forService(int $userId, string $service): array
@@ -51,6 +75,7 @@ final class MeterOverview
             'projection' => null,
             'limit' => null,
             'billed_ahead' => null,
+            'pace' => null,
         ];
 
         if (! $start) {
@@ -102,6 +127,12 @@ final class MeterOverview
             'day' => max(0, min($cycle->days(), (int) $from->diffInDays($this->today ?? CarbonImmutable::today()) + 1)),
         ];
         $result['limit'] = $this->limit($service, $cycle, $projected, self::tariffOn($config['versions'], $cycle->to->toDateString()));
+        // the pace of this invoice against the last one, from a real reading only
+        if ($latest && $invoice && $perDay > 0) {
+            $pace = $projected / $cycle->days();
+            $ratio = $pace / $perDay - 1;
+            $result['pace'] = ['per_day' => round($pace, 3), 'usual' => round($perDay, 3), 'ratio' => round($ratio, 3), 'above' => $ratio >= self::ABOVE_USUAL];
+        }
         if ($result['limit']) {
             // what is still left before the limit, to spread over the days the invoice still has
             $left = round($result['limit']['limit'] - $consumption, 3);
